@@ -1,0 +1,25 @@
+# Python & virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Runtime & testing caches
+.ultralytics/
+.playwright-mcp/
+
+# Environment variables & local secrets
+.env
+.env.*
+
+# Unused training checkpoints (active inference weights are tracked via Git LFS)
+fastduct_model/weights/last.pt
+
+# Temporary files & OS metadata
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
