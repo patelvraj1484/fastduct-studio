@@ -534,15 +534,50 @@ body {
   bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100% - 24px);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 4px;
-  padding: 5px;
+  padding: 5px 8px;
   border-radius: var(--radius-md);
   background: rgba(17, 23, 32, 0.94);
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-dock);
   z-index: 5;
+}
+
+.dock-opacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+
+.dock-opacity label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.dock-opacity input[type="range"] {
+  width: 68px;
+  cursor: pointer;
+}
+
+.dock-opacity input[type="range"]:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.dock-opacity output {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
 }
 
 .dock-btn {

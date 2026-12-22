@@ -12,6 +12,7 @@
     visibleClasses: new Set(),
     showOverlays: true,
     showLabels: true,
+    tagOpacity: 0.85,
     selectedId: null,
     hoveredId: null,
     filterText: "",
@@ -48,6 +49,8 @@
     detectBtnLabel: document.getElementById("detect-btn-label"),
     toggleOverlaysBtn: document.getElementById("toggle-overlays-btn"),
     toggleLabelsBtn: document.getElementById("toggle-labels-btn"),
+    tagOpacitySlider: document.getElementById("tag-opacity-slider"),
+    tagOpacityOutput: document.getElementById("tag-opacity-output"),
     zoomOutBtn: document.getElementById("zoom-out-btn"),
     zoomInBtn: document.getElementById("zoom-in-btn"),
     zoomFitBtn: document.getElementById("zoom-fit-btn"),
@@ -397,8 +400,9 @@
       const isDimmed = Boolean(focusId && det.id !== focusId);
 
       const strokeW = (isSelected || isHovered ? 3 : 2) * invScale;
-      const fillAlpha = isSelected ? 0.28 : isHovered ? 0.24 : isDimmed ? 0.05 : 0.13;
-      const strokeAlpha = isDimmed ? 0.45 : 0.96;
+      const opacityFactor = isSelected || isHovered ? 1 : state.tagOpacity;
+      const fillAlpha = (isSelected ? 0.28 : isHovered ? 0.24 : isDimmed ? 0.05 : 0.15) * opacityFactor;
+      const strokeAlpha = (isDimmed ? 0.45 : 0.96) * opacityFactor;
 
       targetCtx.fillStyle = hexToRgba(det.color, fillAlpha);
       targetCtx.fillRect(x1, y1, bw, bh);
@@ -441,10 +445,11 @@
         const boxW = metrics.width + padX * 2;
         const boxH = fontPx + padY * 2;
         const labelY = y1 - boxH >= 0 ? y1 - boxH : y1;
+        const tagAlpha = isSelected || isHovered ? 0.98 : (isDimmed ? 0.55 : 0.96) * state.tagOpacity;
 
-        targetCtx.fillStyle = hexToRgba(det.color, isDimmed ? 0.55 : 0.96);
+        targetCtx.fillStyle = hexToRgba(det.color, tagAlpha);
         targetCtx.fillRect(x1, labelY, boxW, boxH);
-        targetCtx.fillStyle = "#ffffff";
+        targetCtx.fillStyle = `rgba(255, 255, 255, ${isSelected || isHovered ? 1 : Math.max(0.45, state.tagOpacity)})`;
         targetCtx.fillText(label, x1 + padX, labelY + padY);
       }
     }
@@ -470,6 +475,7 @@
     els.detectBtn.disabled = !hasImg || state.isDetecting;
     els.toggleOverlaysBtn.disabled = !hasImg;
     els.toggleLabelsBtn.disabled = !hasImg;
+    els.tagOpacitySlider.disabled = !hasImg || !state.showOverlays;
     els.zoomOutBtn.disabled = !hasImg;
     els.zoomInBtn.disabled = !hasImg;
     els.zoomFitBtn.disabled = !hasImg;
@@ -702,6 +708,7 @@
     if (!state.imageBitmap) return;
     state.showOverlays = !state.showOverlays;
     els.toggleOverlaysBtn.setAttribute("aria-pressed", String(state.showOverlays));
+    els.tagOpacitySlider.disabled = !state.showOverlays;
     drawCanvas();
   }
 
@@ -711,6 +718,13 @@
     els.toggleLabelsBtn.setAttribute("aria-pressed", String(state.showLabels));
     drawCanvas();
   }
+
+  els.tagOpacitySlider.addEventListener("input", () => {
+    const pct = Number(els.tagOpacitySlider.value);
+    state.tagOpacity = Math.max(0.15, Math.min(1, pct / 100));
+    els.tagOpacityOutput.textContent = `${pct}%`;
+    drawCanvas();
+  });
 
   // Event wiring
   els.confSlider.addEventListener("input", () => {

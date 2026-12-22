@@ -119,6 +119,11 @@
           <button type="button" id="toggle-labels-btn" class="dock-btn" aria-pressed="true" disabled>
             <span>Labels</span>
           </button>
+          <div class="dock-opacity">
+            <label for="tag-opacity-slider">Opacity</label>
+            <input type="range" id="tag-opacity-slider" min="15" max="100" step="5" value="85" disabled>
+            <output id="tag-opacity-output" for="tag-opacity-slider">85%</output>
+          </div>
           <span class="dock-divider" aria-hidden="true"></span>
           <button type="button" id="zoom-out-btn" class="dock-btn" aria-label="Zoom out" disabled>-</button>
           <span id="zoom-readout" class="zoom-readout">100%</span>
