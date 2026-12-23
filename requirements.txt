@@ -1,8 +1,8 @@
-ultralytics>=8.4.0
-torch>=2.1.0
-torchvision>=0.16.0
-pillow>=10.0.0
-numpy>=1.26.0
-starlette>=0.40.0
-uvicorn>=0.30.0
-anyio>=4.0.0
+ultralytics==8.4.47
+torch==2.11.0
+torchvision==0.26.0
+pillow==12.2.0
+numpy==2.4.4
+starlette==1.10.0
+uvicorn==0.55.0
+anyio==4.14.2

@@ -1,6 +1,8 @@
 (() => {
   "use strict";
 
+  const DEFAULT_HIDDEN_CLASSES = new Set(["txt", "3"]);
+
   const state = {
     imageBitmap: null,
     imageFile: null,
@@ -68,11 +70,13 @@
     classList: document.getElementById("class-list"),
     showAllClassesBtn: document.getElementById("show-all-classes-btn"),
     hideAllClassesBtn: document.getElementById("hide-all-classes-btn"),
+    toggleAnnotationsBtn: document.getElementById("toggle-annotations-btn"),
     totalBadge: document.getElementById("total-badge"),
     detectionFilter: document.getElementById("detection-filter"),
     detectionsTbody: document.getElementById("detections-tbody"),
     exportPngBtn: document.getElementById("export-png-btn"),
     exportCsvBtn: document.getElementById("export-csv-btn"),
+    exportSummaryBtn: document.getElementById("export-summary-btn"),
     exportJsonBtn: document.getElementById("export-json-btn"),
   };
 
@@ -141,11 +145,23 @@
     }
   }
 
-  function resetVisibleClasses() {
+  function resetVisibleClasses(includeAnnotations = false) {
     state.visibleClasses.clear();
     for (const cls of state.engineClasses) {
-      state.visibleClasses.add(cls.name);
+      if (includeAnnotations || !DEFAULT_HIDDEN_CLASSES.has(cls.name)) {
+        state.visibleClasses.add(cls.name);
+      }
     }
+    syncAnnotationsButtonState();
+  }
+
+  function syncAnnotationsButtonState() {
+    if (!els.toggleAnnotationsBtn) return;
+    const anyAnnotationVisible = Array.from(DEFAULT_HIDDEN_CLASSES).some((c) =>
+      state.visibleClasses.has(c)
+    );
+    els.toggleAnnotationsBtn.setAttribute("aria-pressed", String(anyAnnotationVisible));
+    els.toggleAnnotationsBtn.textContent = anyAnnotationVisible ? "Hide txt/3" : "Show txt/3";
   }
 
   function getFilteredDetections() {
@@ -214,6 +230,7 @@
         renderClassLegend();
         renderDetectionsTable();
         updateHoverHud();
+        syncAnnotationsButtonState();
         drawCanvas();
       });
 
@@ -224,6 +241,7 @@
         renderClassLegend();
         renderDetectionsTable();
         updateHoverHud();
+        syncAnnotationsButtonState();
         drawCanvas();
       });
 
@@ -479,8 +497,11 @@
     els.zoomOutBtn.disabled = !hasImg;
     els.zoomInBtn.disabled = !hasImg;
     els.zoomFitBtn.disabled = !hasImg;
-    els.exportPngBtn.disabled = !hasImg;
+    els.exportPngBtn.disabled = !hasImg || !state.showOverlays;
     els.exportCsvBtn.disabled = !hasDets;
+    if (els.exportSummaryBtn) {
+      els.exportSummaryBtn.disabled = !hasDets;
+    }
     els.exportJsonBtn.disabled = !hasDets;
   }
 
@@ -612,14 +633,12 @@
     const imgX = (clientX - rect.left - state.panX) / state.zoom;
     const imgY = (clientY - rect.top - state.panY) / state.zoom;
     const visible = getFilteredDetections();
-    for (let i = visible.length - 1; i >= 0; i--) {
-      const d = visible[i];
-      const [x1, y1, x2, y2] = d.bbox;
-      if (imgX >= x1 && imgX <= x2 && imgY >= y1 && imgY <= y2) {
-        return d;
-      }
-    }
-    return null;
+    const area = (d) => d.width * d.height;
+    const hits = visible.filter(
+      ({ bbox: [x1, y1, x2, y2] }) =>
+        imgX >= x1 && imgX <= x2 && imgY >= y1 && imgY <= y2
+    );
+    return hits.sort((a, b) => area(a) - area(b))[0] ?? null;
   }
 
   function flashButtonLabel(btn, tempText) {
@@ -677,6 +696,26 @@
     flashButtonLabel(els.exportCsvBtn, "Saved");
   }
 
+  function exportSummaryCsv() {
+    const visible = getFilteredDetections();
+    const totals = {};
+    for (const d of visible) {
+      totals[d.class_name] = (totals[d.class_name] || 0) + 1;
+    }
+    const summary = [
+      ["class_name", "count"],
+      ...Object.entries(totals).map(([name, n]) => [csvCell(name), n]),
+    ];
+    const blob = new Blob([summary.map((r) => r.join(",")).join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const base = state.imageName.replace(/\.[^.]+$/, "");
+    triggerDownload(blob, `${base}-summary.csv`);
+    if (els.exportSummaryBtn) {
+      flashButtonLabel(els.exportSummaryBtn, "Saved");
+    }
+  }
+
   function exportJson() {
     const payload = {
       image: {
@@ -709,6 +748,7 @@
     state.showOverlays = !state.showOverlays;
     els.toggleOverlaysBtn.setAttribute("aria-pressed", String(state.showOverlays));
     els.tagOpacitySlider.disabled = !state.showOverlays;
+    updateToolbarEnabledState();
     drawCanvas();
   }
 
@@ -807,8 +847,28 @@
   els.zoomOutBtn.addEventListener("click", () => zoomBy(0.8));
   els.zoomFitBtn.addEventListener("click", fitImageToStage);
 
+  if (els.toggleAnnotationsBtn) {
+    els.toggleAnnotationsBtn.addEventListener("click", () => {
+      const anyVisible = Array.from(DEFAULT_HIDDEN_CLASSES).some((c) =>
+        state.visibleClasses.has(c)
+      );
+      for (const cname of DEFAULT_HIDDEN_CLASSES) {
+        if (anyVisible) {
+          state.visibleClasses.delete(cname);
+        } else {
+          state.visibleClasses.add(cname);
+        }
+      }
+      syncAnnotationsButtonState();
+      renderClassLegend();
+      renderDetectionsTable();
+      updateHoverHud();
+      drawCanvas();
+    });
+  }
+
   els.showAllClassesBtn.addEventListener("click", () => {
-    resetVisibleClasses();
+    resetVisibleClasses(true);
     renderClassLegend();
     renderDetectionsTable();
     updateHoverHud();
@@ -817,6 +877,7 @@
 
   els.hideAllClassesBtn.addEventListener("click", () => {
     state.visibleClasses.clear();
+    syncAnnotationsButtonState();
     renderClassLegend();
     renderDetectionsTable();
     updateHoverHud();
@@ -831,6 +892,9 @@
 
   els.exportPngBtn.addEventListener("click", exportAnnotatedPng);
   els.exportCsvBtn.addEventListener("click", exportCsv);
+  if (els.exportSummaryBtn) {
+    els.exportSummaryBtn.addEventListener("click", exportSummaryCsv);
+  }
   els.exportJsonBtn.addEventListener("click", exportJson);
 
   // Drag-and-drop & paste
@@ -861,8 +925,13 @@
   });
 
   window.addEventListener("keydown", (e) => {
-    const tag = document.activeElement?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (
+      e.target?.isContentEditable ||
+      e.target?.closest?.("button, input, textarea, select, a, label")
+    ) {
+      return;
+    }
     if (!state.imageBitmap) return;
     if (e.code === "Space") {
       e.preventDefault();

@@ -6,6 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from PIL import Image
+import torch
+from torchvision.ops import nms
 from starlette.testclient import TestClient
 
 from backend import detector, server
@@ -35,6 +37,9 @@ class FastDuctApiTests(unittest.TestCase):
         self.assertIn("FastDuct Studio", resp.text)
         self.assertNotIn("model-select", resp.text)
         self.assertNotIn("Add .pt", resp.text)
+        self.assertNotIn("image/tiff", resp.text)
+        self.assertIn("Exports include visible items only.", resp.text)
+        self.assertIn("export-summary-btn", resp.text)
 
     def test_health_and_ensemble_classes(self) -> None:
         resp = self.client.get("/api/health")
@@ -167,6 +172,46 @@ class FastDuctApiTests(unittest.TestCase):
             )
             self.assertEqual(resp.status_code, 500)
             self.assertNotIn("internal_secret_trace", resp.text)
+
+    def test_oversized_pixel_dimensions_return_400(self) -> None:
+        png_bytes = self._tiny_png_bytes()
+        with patch.object(detector, "MAX_IMAGE_PIXELS", 1000):
+            resp = self.client.post(
+                "/api/detect",
+                content=png_bytes,
+                headers={"content-type": "image/png"},
+            )
+            self.assertEqual(resp.status_code, 400)
+            self.assertIn("40 megapixels", resp.text)
+
+    def test_nms_merges_overlapping_same_class_and_keeps_distinct(self) -> None:
+        boxes = torch.tensor(
+            [
+                [100.0, 100.0, 200.0, 200.0],
+                [104.0, 102.0, 198.0, 198.0],
+                [400.0, 400.0, 500.0, 500.0],
+            ],
+            dtype=torch.float32,
+        )
+        scores = torch.tensor([0.92, 0.78, 0.85], dtype=torch.float32)
+        keep = nms(boxes, scores, iou_threshold=0.45).tolist()
+        self.assertEqual(keep, [0, 2])
+
+    def test_old_pt_uses_1024_non_tiled_override(self) -> None:
+        png_bytes = self._tiny_png_bytes()
+        calls: list[tuple[str, int, bool]] = []
+
+        def fake_predict(*, model, source_name, pil_img, conf, iou, imgsz, tiled, **kwargs):
+            calls.append((source_name, imgsz, tiled))
+            return []
+
+        with patch.object(detector, "_predict_single_model", side_effect=fake_predict):
+            detector.run_detection(png_bytes, filename="test.png", imgsz=640, tiled=True)
+
+        by_name = {name: (sz, t) for name, sz, t in calls}
+        self.assertEqual(by_name["old.pt"], (1024, False))
+        self.assertEqual(by_name["best.pt"], (640, True))
+        self.assertEqual(by_name["reducer.pt"], (640, True))
 
     def test_metadata_cache_avoids_repeated_sha256_hashing(self) -> None:
         # Ensure models are loaded once, then subsequent metadata calls must not re-hash files.

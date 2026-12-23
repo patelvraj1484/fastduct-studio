@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
+import json
 import logging
 import math
 import os
@@ -147,11 +148,24 @@ async def detect_endpoint(request: Request) -> JSONResponse:
         tiled = _parse_bool(params.get("tiled"), False)
         include_annotated = _parse_bool(params.get("annotated"), False)
 
-        body = await request.body()
-        if len(body) > MAX_IMAGE_BYTES:
-            return JSONResponse(
-                {"error": "Image exceeds 50 MB upload limit."}, status_code=413
-            )
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > MAX_IMAGE_BYTES:
+                    return JSONResponse(
+                        {"error": "Image exceeds 50 MB upload limit."}, status_code=413
+                    )
+            except ValueError:
+                pass
+
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf.extend(chunk)
+            if len(buf) > MAX_IMAGE_BYTES:
+                return JSONResponse(
+                    {"error": "Image exceeds 50 MB upload limit."}, status_code=413
+                )
+        body = bytes(buf)
 
         if "multipart/form-data" in content_type:
             fields, files = _parse_multipart(
@@ -174,7 +188,7 @@ async def detect_endpoint(request: Request) -> JSONResponse:
             tiled = _parse_bool(fields.get("tiled"), tiled)
             include_annotated = _parse_bool(fields.get("annotated"), include_annotated)
         elif "application/json" in content_type:
-            data = await request.json()
+            data = json.loads(body)
             if not isinstance(data, dict):
                 raise ValueError("JSON request body must be an object.")
             raw_b64 = data.get("image_base64", "")

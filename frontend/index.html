@@ -55,7 +55,7 @@
           </svg>
           <span>Insert Image</span>
         </button>
-        <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff" hidden>
+        <input type="file" id="image-file-input" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
 
         <span id="rerun-hint" class="rerun-hint" aria-live="polite" hidden>Re-run needed</span>
 
@@ -92,7 +92,7 @@
               </svg>
             </div>
             <h2>Insert a mechanical or HVAC drawing</h2>
-            <p>Drop a PNG, JPG, WEBP, or TIFF blueprint here, paste from clipboard with Ctrl+V, or browse your files to highlight ducts, bends, reducers, dampers, and diffusers.</p>
+            <p>Drop a PNG, JPG, WEBP, or BMP blueprint here, paste from clipboard with Ctrl+V, or browse your files to highlight ducts, bends, reducers, dampers, and diffusers.</p>
             <div class="empty-actions">
               <button type="button" id="empty-upload-btn" class="btn btn-primary">Choose Image File</button>
               <button type="button" id="load-sample-btn" class="btn btn-secondary">Load Sample Plan 1</button>
@@ -143,6 +143,7 @@
         <div class="section-header">
           <h2>Component Classes</h2>
           <div class="mini-actions">
+            <button type="button" id="toggle-annotations-btn" class="link-btn" aria-pressed="false" title="Show or hide txt and 3 annotation classes">Show txt/3</button>
             <button type="button" id="show-all-classes-btn" class="link-btn">Show all</button>
             <button type="button" id="hide-all-classes-btn" class="link-btn">Hide all</button>
           </div>
@@ -158,9 +159,11 @@
           <div class="mini-actions">
             <button type="button" id="export-png-btn" class="btn btn-ghost btn-sm" disabled>PNG</button>
             <button type="button" id="export-csv-btn" class="btn btn-ghost btn-sm" disabled>CSV</button>
+            <button type="button" id="export-summary-btn" class="btn btn-ghost btn-sm" disabled>Summary</button>
             <button type="button" id="export-json-btn" class="btn btn-ghost btn-sm" disabled>JSON</button>
           </div>
         </div>
+        <p class="export-note">Exports include visible items only.</p>
 
         <search class="filter-bar">
           <label for="detection-filter" class="visually-hidden">Filter detections by class or ID</label>

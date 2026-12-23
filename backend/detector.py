@@ -20,12 +20,22 @@ import torch
 from torchvision.ops import nms
 from ultralytics import YOLO
 
+from backend.merge import drop_contained_fragments, is_cut, stitch_fragments
+
+DEFAULT_MAX_DET = 1000
+MAX_IMAGE_PIXELS = 40_000_000
+
 # Primary ensemble weights active in the background
 ENSEMBLE_RELATIVE_PATHS = [
     "fastduct_model/weights/best.pt",
     "models/old.pt",
     "models/reducer.pt",
 ]
+
+# Per-model inference overrides (old.pt was trained at 1024 and avoids tile duplicates/noise non-tiled)
+MODEL_OVERRIDES: dict[str, dict[str, Any]] = {
+    "old.pt": {"imgsz": 1024, "tiled": False},
+}
 
 # Curated high-contrast palette keyed by class name for CAD/MEP drawings
 CLASS_COLORS: dict[str, str] = {
@@ -252,12 +262,13 @@ def _predict_single_model(
     tiled: bool,
     tile_size: int = 640,
     overlap: float = 0.25,
+    max_det: int = DEFAULT_MAX_DET,
 ) -> list[tuple[float, float, float, float, float, str, str]]:
     names = {int(k): str(v) for k, v in model.names.items()}
     width, height = pil_img.size
 
     if not tiled or (width <= tile_size and height <= tile_size):
-        res = model.predict(pil_img, conf=conf, iou=iou, imgsz=imgsz, verbose=False)
+        res = model.predict(pil_img, conf=conf, iou=iou, imgsz=imgsz, max_det=max_det, verbose=False)
         return _extract_named_boxes(res[0], names, source_name)
 
     stride = max(128, int(tile_size * (1.0 - overlap)))
@@ -270,8 +281,9 @@ def _predict_single_model(
         ys.append(max(0, height - tile_size))
 
     raw_boxes: list[tuple[float, float, float, float, float, str, str]] = []
+    fragments: dict[str, list[tuple[tuple[float, float, float, float], float]]] = {}
 
-    overview_res = model.predict(pil_img, conf=conf, iou=iou, imgsz=imgsz, verbose=False)
+    overview_res = model.predict(pil_img, conf=conf, iou=iou, imgsz=imgsz, max_det=max_det, verbose=False)
     raw_boxes.extend(_extract_named_boxes(overview_res[0], names, source_name))
 
     for y0 in ys:
@@ -279,13 +291,25 @@ def _predict_single_model(
             x1 = min(width, x0 + tile_size)
             y1 = min(height, y0 + tile_size)
             crop = pil_img.crop((x0, y0, x1, y1))
-            tile_res = model.predict(crop, conf=conf, iou=iou, imgsz=imgsz, verbose=False)
+            tile_res = model.predict(crop, conf=conf, iou=iou, imgsz=imgsz, max_det=max_det, verbose=False)
             for bx1, by1, bx2, by2, bconf, cname, src in _extract_named_boxes(
                 tile_res[0], names, source_name
             ):
-                raw_boxes.append(
-                    (bx1 + x0, by1 + y0, bx2 + x0, by2 + y0, bconf, cname, src)
-                )
+                box = (bx1 + x0, by1 + y0, bx2 + x0, by2 + y0)
+                if is_cut(box, (x0, y0, x1, y1), width, height):
+                    fragments.setdefault(cname, []).append((box, bconf))
+                else:
+                    raw_boxes.append((*box, bconf, cname, src))
+
+    for cname, items in fragments.items():
+        stitched = stitch_fragments(items)
+        direct_same_class = [
+            (bx1, by1, bx2, by2)
+            for bx1, by1, bx2, by2, _bconf, bcname, _src in raw_boxes
+            if bcname == cname
+        ]
+        for box, score in drop_contained_fragments(stitched, direct_same_class):
+            raw_boxes.append((*box, score, cname, source_name))
 
     return raw_boxes
 
@@ -334,6 +358,8 @@ def run_detection(
     imgsz = max(320, min(1920, int(imgsz)))
 
     with Image.open(io.BytesIO(image_bytes)) as opened:
+        if opened.width * opened.height > MAX_IMAGE_PIXELS:
+            raise ValueError("Image is larger than 40 megapixels.")
         pil_img = ImageOps.exif_transpose(opened).convert("RGB")
 
     width, height = pil_img.size
@@ -343,16 +369,20 @@ def run_detection(
     t0 = time.perf_counter()
     raw_all: list[tuple[float, float, float, float, float, str, str]] = []
     for rel_id, model, infer_lock in entries:
+        model_name = Path(rel_id).name
+        override = MODEL_OVERRIDES.get(model_name, {})
+        model_imgsz = int(override.get("imgsz", imgsz))
+        model_tiled = bool(override.get("tiled", tiled))
         with infer_lock:
             raw_all.extend(
                 _predict_single_model(
                     model=model,
-                    source_name=Path(rel_id).name,
+                    source_name=model_name,
                     pil_img=pil_img,
                     conf=conf,
                     iou=iou,
-                    imgsz=imgsz,
-                    tiled=tiled,
+                    imgsz=model_imgsz,
+                    tiled=model_tiled,
                 )
             )
 
